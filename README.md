@@ -104,3 +104,10 @@ cd embedding && pip install -r requirements.txt && uvicorn app:app --port 8001
 - 当前为单用户演示模式（无登录），正式对外使用前请加访问控制（反代 Basic Auth / IP 白名单）并配域名 + HTTPS，渠道回调（飞书/钉钉/企业微信）也需要公网 HTTPS 地址。
 - 个人微信没有官方接口，不支持接入；微信侧走公众号/小程序客服。
 - 所有密钥走环境变量或服务端配置，不进仓库；`.env.example` 只有占位符。
+
+
+## 在线体验与空间隔离
+
+- 官网：https://knova.chengjiehuang666.workers.dev/
+- 下载中心：https://knova.chengjiehuang666.workers.dev/site/download.html
+- 无登录空间隔离：首次打开生成 workspace token 存 localStorage，历史/知识库/文档/配置按空间隔离，下载用户是空白空间，需填自己的模型 Key。
