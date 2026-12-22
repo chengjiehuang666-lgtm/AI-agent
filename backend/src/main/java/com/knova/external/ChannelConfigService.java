@@ -23,9 +23,12 @@ public class ChannelConfigService {
         this.jdbc = jdbc;
     }
 
-    public Map<String, Object> raw(String channel) {
+    public Map<String, Object> raw(String channel) { return raw(channel, null); }
+
+    /** ownerId 为空 = 原管理员空间（平台回调无 token，走他的渠道配置）。 */
+    public Map<String, Object> raw(String channel, Long ownerId) {
         List<String> rows = jdbc.query(
-                "SELECT config::text FROM channel_configs WHERE channel=?",
+                "SELECT config::text FROM channel_configs WHERE channel=? AND owner_id=" + ownerExpr(ownerId),
                 (rs, i) -> rs.getString(1), channel);
         if (rows.isEmpty() || rows.get(0) == null) return new LinkedHashMap<>();
         try {
@@ -35,19 +38,21 @@ public class ChannelConfigService {
         }
     }
 
-    public boolean enabled(String channel) {
+    public boolean enabled(String channel) { return enabled(channel, null); }
+
+    public boolean enabled(String channel, Long ownerId) {
         List<Boolean> rows = jdbc.query(
-                "SELECT enabled FROM channel_configs WHERE channel=?",
+                "SELECT enabled FROM channel_configs WHERE channel=? AND owner_id=" + ownerExpr(ownerId),
                 (rs, i) -> rs.getBoolean(1), channel);
         return !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
     }
 
     /** 前端视图：密钥打码。 */
-    public Map<String, Object> view(String channel) {
-        Map<String, Object> cfg = raw(channel);
+    public Map<String, Object> view(String channel, Long ownerId) {
+        Map<String, Object> cfg = raw(channel, ownerId);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("channel", channel);
-        out.put("enabled", enabled(channel));
+        out.put("enabled", enabled(channel, ownerId));
         Map<String, Object> masked = new LinkedHashMap<>();
         cfg.forEach((k, v) -> {
             if (isSecret(k)) {
@@ -61,8 +66,8 @@ public class ChannelConfigService {
         return out;
     }
 
-    public void save(String channel, Map<String, Object> incoming, Boolean enabled) throws Exception {
-        Map<String, Object> merged = raw(channel);
+    public void save(String channel, Map<String, Object> incoming, Boolean enabled, Long ownerId) throws Exception {
+        Map<String, Object> merged = raw(channel, ownerId);
         if (incoming != null) {
             incoming.forEach((k, v) -> {
                 if (k.startsWith("has")) return;
@@ -71,15 +76,19 @@ public class ChannelConfigService {
                 merged.put(k, s);
             });
         }
-        boolean en = enabled != null ? enabled : enabled(channel);
-        jdbc.update("INSERT INTO channel_configs(channel, config, enabled, updated_at) VALUES (?,?::jsonb,?,now()) "
-                        + "ON CONFLICT (channel) DO UPDATE SET config=EXCLUDED.config, enabled=EXCLUDED.enabled, updated_at=now()",
-                channel, mapper.writeValueAsString(merged), en);
+        boolean en = enabled != null ? enabled : enabled(channel, ownerId);
+        jdbc.update("INSERT INTO channel_configs(channel, config, enabled, updated_at, owner_id) VALUES (?,?::jsonb,?,now(),?) "
+                        + "ON CONFLICT (owner_id, channel) DO UPDATE SET config=EXCLUDED.config, enabled=EXCLUDED.enabled, updated_at=now()",
+                channel, mapper.writeValueAsString(merged), en, ownerId);
     }
 
     public String get(String channel, String key) {
         Object v = raw(channel).get(key);
         return v == null ? null : String.valueOf(v);
+    }
+
+    private String ownerExpr(Long ownerId) {
+        return ownerId == null ? "(SELECT MIN(id) FROM users)" : String.valueOf(ownerId.longValue());
     }
 
     static boolean isSecret(String key) {

@@ -34,17 +34,31 @@ public class RetrievalService {
     }
 
     /** FAQ 优先匹配：三元组相似度最高的一条，调用方按阈值判断是否命中。 */
-    public Optional<FaqHit> matchFaq(String question) {
+    public Optional<FaqHit> matchFaq(String question) { return matchFaq(question, null); }
+
+    /** ownerId 为空 = 原管理员空间（渠道回调）；否则只匹配该空间知识库的 FAQ。 */
+    public Optional<FaqHit> matchFaq(String question, Long ownerId) {
         List<FaqHit> rows = jdbc.query(
-                "SELECT id, question, answer, similarity(question, ?) AS sim FROM faqs " +
-                "WHERE enabled = true ORDER BY sim DESC LIMIT 1",
+                "SELECT f.id, f.question, f.answer, similarity(f.question, ?) AS sim FROM faqs f " +
+                "LEFT JOIN knowledge_bases kb ON kb.id = f.knowledge_base_id " +
+                "WHERE f.enabled = true AND kb.created_by = " + ownerExpr(ownerId) +
+                " ORDER BY sim DESC LIMIT 1",
                 (rs, i) -> new FaqHit(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getDouble(4)),
                 question);
         return rows.stream().findFirst();
     }
 
+    private String ownerExpr(Long ownerId) {
+        return ownerId == null ? "(SELECT MIN(id) FROM users)" : String.valueOf(ownerId.longValue());
+    }
+
     /** 混合检索 + RRF 融合，返回融合排序后的候选（未做阈值过滤）。 */
     public List<Hit> hybridSearch(String question, float[] vector, List<Long> kbIds, int topK) {
+        return hybridSearch(question, vector, kbIds, topK, null);
+    }
+
+    /** 空间隔离版：只检索 ownerId 空间知识库的分片（null=原管理员，渠道回调用）。 */
+    public List<Hit> hybridSearch(String question, float[] vector, List<Long> kbIds, int topK, Long ownerId) {
         String vec = DocumentChunkMapper.toVectorLiteral(vector);
         String kbFilter = (kbIds == null || kbIds.isEmpty()) ? ""
                 : " AND c.knowledge_base_id IN (" + joinIds(kbIds) + ") ";
@@ -52,14 +66,18 @@ public class RetrievalService {
         List<Hit> byVector = jdbc.query(
                 "SELECT c.id, c.document_id, c.knowledge_base_id, d.file_name, c.chunk_index, c.content, c.source, " +
                 "1 - (c.embedding <=> ?::vector) AS score FROM document_chunks c " +
-                "JOIN documents d ON d.id = c.document_id WHERE c.embedding IS NOT NULL " + kbFilter +
+                "JOIN documents d ON d.id = c.document_id " +
+                "JOIN knowledge_bases kb ON kb.id = c.knowledge_base_id AND kb.created_by = " + ownerExpr(ownerId) +
+                " WHERE c.embedding IS NOT NULL " + kbFilter +
                 "ORDER BY c.embedding <=> ?::vector LIMIT 20",
                 (rs, i) -> mapHit(rs), vec, vec);
         // 全文路：三元组相似度（关键词/短语命中时补向量路的短板）
         List<Hit> byText = jdbc.query(
                 "SELECT c.id, c.document_id, c.knowledge_base_id, d.file_name, c.chunk_index, c.content, c.source, " +
                 "similarity(c.content, ?) AS score FROM document_chunks c " +
-                "JOIN documents d ON d.id = c.document_id WHERE similarity(c.content, ?) > 0.05 " + kbFilter +
+                "JOIN documents d ON d.id = c.document_id " +
+                "JOIN knowledge_bases kb ON kb.id = c.knowledge_base_id AND kb.created_by = " + ownerExpr(ownerId) +
+                " WHERE similarity(c.content, ?) > 0.05 " + kbFilter +
                 "ORDER BY score DESC LIMIT 20",
                 (rs, i) -> mapHit(rs), question, question);
         // RRF 融合：score = Σ 1/(60+rank)，两路都命中的分片排名自然靠前

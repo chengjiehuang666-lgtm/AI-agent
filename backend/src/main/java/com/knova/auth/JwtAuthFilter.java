@@ -14,8 +14,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 单用户免登录模式（chengjie 2026-12-22 明确要求：什么都不要登录）。
@@ -34,6 +39,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private volatile String defaultUsername;
+    private final Set<String> knownWorkspaces = ConcurrentHashMap.newKeySet();
+    /** 原管理员固定入口 token 的 SHA-256（环境变量注入，不进仓库）；为空则无固定入口。 */
+    private final String ownerTokenHash = System.getenv("KNOVA_OWNER_TOKEN_HASH");
 
     public JwtAuthFilter(JwtUtil jwtUtil, UserMapper userMapper, PasswordEncoder passwordEncoder) {
         this.jwtUtil = jwtUtil;
@@ -58,7 +66,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             }
         }
         if (username == null) {
-            username = defaultUsername();
+            String ws = request.getHeader("X-Workspace-Token");
+            if (ws != null && ws.matches("[A-Za-z0-9_-]{16,128}")
+                    && !(ownerTokenHash != null && !ownerTokenHash.isBlank()
+                         && ownerTokenHash.equalsIgnoreCase(sha256(ws)))) {
+                // 下载版/新浏览器：随机 token = 独立空间，看不到原管理员的历史/文档/配置
+                username = workspaceUsername(ws);
+            } else {
+                // 无 token（渠道回调等）或原管理员固定入口 token：原空间，存量数据不变
+                username = defaultUsername();
+            }
             role = "ADMIN";
         }
         var auth = new UsernamePasswordAuthenticationToken(
@@ -66,6 +83,34 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 List.of(new SimpleGrantedAuthority("ROLE_" + role)));
         SecurityContextHolder.getContext().setAuthentication(auth);
         chain.doFilter(request, response);
+    }
+
+    /** workspace token → 独立用户（不存在则建，随机密码不对外暴露）。token 本身不落库，只存哈希派生名。 */
+    private String workspaceUsername(String token) {
+        String username = "ws_" + sha256(token).substring(0, 32);
+        if (knownWorkspaces.contains(username)) return username;
+        synchronized (this) {
+            User u = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getUsername, username));
+            if (u == null) {
+                u = new User();
+                u.setUsername(username);
+                u.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+                u.setRole("ADMIN");
+                try { userMapper.insert(u); } catch (Exception ignored) { /* 并发建号撞唯一键，忽略 */ }
+            }
+            knownWorkspaces.add(username);
+            return username;
+        }
+    }
+
+    private static String sha256(String s) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(s.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** 默认用户 = 最早注册的账号；没有就建一个（随机密码，不对外暴露）。结果缓存。 */

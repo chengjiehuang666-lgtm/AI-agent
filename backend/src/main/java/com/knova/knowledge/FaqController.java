@@ -1,11 +1,13 @@
 package com.knova.knowledge;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.knova.auth.CurrentUser;
 import com.knova.common.ApiResponse;
 import com.knova.common.BizException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,15 +17,28 @@ import java.util.List;
 @RequestMapping("/api/faqs")
 public class FaqController {
     private final FaqMapper mapper;
-    public FaqController(FaqMapper mapper) { this.mapper = mapper; }
+    private final KnowledgeBaseMapper kbMapper;
+    private final CurrentUser currentUser;
+    public FaqController(FaqMapper mapper, KnowledgeBaseMapper kbMapper, CurrentUser currentUser) {
+        this.mapper = mapper;
+        this.kbMapper = kbMapper;
+        this.currentUser = currentUser;
+    }
+
+    private boolean owns(Faq f, Authentication auth) {
+        if (f.getKnowledgeBaseId() == null) return false;
+        var kb = kbMapper.selectById(f.getKnowledgeBaseId());
+        return kb != null && java.util.Objects.equals(kb.getCreatedBy(), currentUser.id(auth));
+    }
 
     public record FaqRequest(Long knowledgeBaseId, @NotBlank String question,
                              @NotBlank String answer, Boolean enabled) {}
 
     @GetMapping
-    public ApiResponse<List<Faq>> list() {
+    public ApiResponse<List<Faq>> list(Authentication auth) {
         return ApiResponse.ok(mapper.selectList(
-                new LambdaQueryWrapper<Faq>().orderByDesc(Faq::getCreatedAt)));
+                new LambdaQueryWrapper<Faq>().orderByDesc(Faq::getCreatedAt))
+                .stream().filter(f -> owns(f, auth)).toList());
     }
 
     @PostMapping
@@ -37,9 +52,9 @@ public class FaqController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<Faq> update(@PathVariable Long id, @Valid @RequestBody FaqRequest req) {
+    public ApiResponse<Faq> update(@PathVariable Long id, @Valid @RequestBody FaqRequest req, Authentication auth) {
         Faq f = mapper.selectById(id);
-        if (f == null) throw new BizException(404, "FAQ 不存在");
+        if (f == null || !owns(f, auth)) throw new BizException(404, "FAQ 不存在");
         apply(f, req);
         mapper.updateById(f);
         return ApiResponse.ok(f);
@@ -47,8 +62,9 @@ public class FaqController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<Void> delete(@PathVariable Long id) {
-        if (mapper.selectById(id) == null) throw new BizException(404, "FAQ 不存在");
+    public ApiResponse<Void> delete(@PathVariable Long id, Authentication auth) {
+        Faq f = mapper.selectById(id);
+        if (f == null || !owns(f, auth)) throw new BizException(404, "FAQ 不存在");
         mapper.deleteById(id);
         return ApiResponse.ok();
     }

@@ -1,9 +1,11 @@
 package com.knova.knowledge;
 
+import com.knova.auth.CurrentUser;
 import com.knova.chat.RetrievalService;
 import com.knova.common.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,16 +19,21 @@ import java.util.Map;
 @RequestMapping("/api/retrieval-test")
 public class RetrievalTestController {
     private final RetrievalService retrieval;
-    public RetrievalTestController(RetrievalService retrieval) { this.retrieval = retrieval; }
+    private final CurrentUser currentUser;
+    public RetrievalTestController(RetrievalService retrieval, CurrentUser currentUser) {
+        this.retrieval = retrieval;
+        this.currentUser = currentUser;
+    }
 
     public record TestRequest(@NotBlank String question, List<Long> knowledgeBaseIds) {}
 
     @PostMapping
-    public ApiResponse<Map<String, Object>> test(@Valid @RequestBody TestRequest req) {
-        var faq = retrieval.matchFaq(req.question());
+    public ApiResponse<Map<String, Object>> test(@Valid @RequestBody TestRequest req, Authentication auth) {
+        Long ownerId = currentUser.id(auth);
+        var faq = retrieval.matchFaq(req.question(), ownerId);
         float[] vector = retrieval.embedQuestion(req.question());
         List<RetrievalService.Hit> candidates =
-                retrieval.hybridSearch(req.question(), vector, req.knowledgeBaseIds(), 20);
+                retrieval.hybridSearch(req.question(), vector, req.knowledgeBaseIds(), 20, ownerId);
         List<RetrievalService.Hit> kept = retrieval.rerank(candidates, 5);
         return ApiResponse.ok(Map.of(
                 "question", req.question(),

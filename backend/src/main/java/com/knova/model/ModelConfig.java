@@ -21,6 +21,7 @@ public class ModelConfig {
     private String apiKey;
     private Double temperature;
     private Boolean enabled;
+    private Long ownerId;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
@@ -39,6 +40,8 @@ public class ModelConfig {
     public Double getTemperature() { return temperature; }
     public void setTemperature(Double temperature) { this.temperature = temperature; }
     public Boolean getEnabled() { return enabled; }
+    public Long getOwnerId() { return ownerId; }
+    public void setOwnerId(Long ownerId) { this.ownerId = ownerId; }
     public void setEnabled(Boolean enabled) { this.enabled = enabled; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }

@@ -1,6 +1,7 @@
 package com.knova.knowledge;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.knova.auth.CurrentUser;
 import com.knova.common.ApiResponse;
 import com.knova.common.BizException;
 import com.knova.document.DocumentChunkMapper;
@@ -9,6 +10,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,13 +29,16 @@ public class KnowledgeBaseController {
     private final KnowledgeBaseMapper kbMapper;
     private final DocumentMapper documentMapper;
     private final DocumentChunkMapper chunkMapper;
+    private final CurrentUser currentUser;
 
     public KnowledgeBaseController(KnowledgeBaseMapper kbMapper,
                                    DocumentMapper documentMapper,
-                                   DocumentChunkMapper chunkMapper) {
+                                   DocumentChunkMapper chunkMapper,
+                                   CurrentUser currentUser) {
         this.kbMapper = kbMapper;
         this.documentMapper = documentMapper;
         this.chunkMapper = chunkMapper;
+        this.currentUser = currentUser;
     }
 
     public record CreateRequest(@NotBlank @Size(max = 128) String name,
@@ -41,17 +46,20 @@ public class KnowledgeBaseController {
     }
 
     @GetMapping
-    public ApiResponse<List<KnowledgeBase>> list() {
+    public ApiResponse<List<KnowledgeBase>> list(Authentication auth) {
         return ApiResponse.ok(kbMapper.selectList(
-                new LambdaQueryWrapper<KnowledgeBase>().orderByDesc(KnowledgeBase::getCreatedAt)));
+                new LambdaQueryWrapper<KnowledgeBase>()
+                        .eq(KnowledgeBase::getCreatedBy, currentUser.id(auth))
+                        .orderByDesc(KnowledgeBase::getCreatedAt)));
     }
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<KnowledgeBase> create(@Valid @RequestBody CreateRequest req) {
+    public ApiResponse<KnowledgeBase> create(@Valid @RequestBody CreateRequest req, Authentication auth) {
         KnowledgeBase kb = new KnowledgeBase();
         kb.setName(req.name());
         kb.setDescription(req.description());
+        kb.setCreatedBy(currentUser.id(auth));
         kbMapper.insert(kb);
         return ApiResponse.ok(kb);
     }
@@ -60,8 +68,9 @@ public class KnowledgeBaseController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
-    public ApiResponse<Void> delete(@PathVariable Long id) {
-        if (kbMapper.selectById(id) == null) {
+    public ApiResponse<Void> delete(@PathVariable Long id, Authentication auth) {
+        KnowledgeBase kb = kbMapper.selectById(id);
+        if (kb == null || !java.util.Objects.equals(kb.getCreatedBy(), currentUser.id(auth))) {
             throw new BizException(404, "知识库不存在");
         }
         chunkMapper.deleteByKnowledgeBaseId(id);

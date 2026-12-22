@@ -29,10 +29,35 @@ export class ApiError extends Error {
 }
 
 /**
- * 统一请求封装：拆统一响应 { code, message, data }。免登录，不带 token。
+ * 空间隔离 token：每个浏览器/exe 首次打开生成随机 token 存 localStorage，
+ * 后端按 token 建独立空间（历史/知识库/文档/配置互不可见）。
+ * URL 带 ?ws=<token> 时固定为该 token（原管理员固定入口用），存好后去掉参数。
+ */
+function workspaceToken(): string {
+  const KEY = 'knova-workspace-token'
+  const fromUrl = new URLSearchParams(location.search).get('ws')
+  if (fromUrl && /^[A-Za-z0-9_-]{16,128}$/.test(fromUrl)) {
+    localStorage.setItem(KEY, fromUrl)
+    const url = new URL(location.href)
+    url.searchParams.delete('ws')
+    history.replaceState(null, '', url.toString())
+    return fromUrl
+  }
+  let token = localStorage.getItem(KEY)
+  if (!token) {
+    token = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random())
+      .replace(/[^A-Za-z0-9_-]/g, '') + Math.random().toString(36).slice(2, 10)
+    localStorage.setItem(KEY, token)
+  }
+  return token
+}
+
+/**
+ * 统一请求封装：拆统一响应 { code, message, data }。免登录，带空间隔离 token。
  */
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
+  headers.set('X-Workspace-Token', workspaceToken())
   if (init.body && !(init.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
   }
@@ -168,7 +193,7 @@ export async function streamChat(
   payload: { question: string; conversationId?: number | null; knowledgeBaseIds?: number[]; webSearch?: boolean },
   handlers: ChatStreamHandlers,
 ): Promise<void> {
-  const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' })
+  const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Workspace-Token': workspaceToken() })
   let res: Response
   try {
     res = await fetch('/api/chat', {

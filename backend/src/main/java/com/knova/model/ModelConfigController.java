@@ -1,11 +1,13 @@
 package com.knova.model;
 
+import com.knova.auth.CurrentUser;
 import com.knova.common.ApiResponse;
 import com.knova.chat.ChatModelClient;
 import com.knova.common.BizException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -26,10 +28,13 @@ import java.util.List;
 public class ModelConfigController {
     private final ModelConfigMapper mapper;
     private final ChatModelClient chatClient;
+    private final CurrentUser currentUser;
 
-    public ModelConfigController(ModelConfigMapper mapper, ChatModelClient chatClient) {
+    public ModelConfigController(ModelConfigMapper mapper, ChatModelClient chatClient,
+                                 CurrentUser currentUser) {
         this.mapper = mapper;
         this.chatClient = chatClient;
+        this.currentUser = currentUser;
     }
 
     /** 响应视图：故意不含 apiKey 字段。 */
@@ -66,14 +71,17 @@ public class ModelConfigController {
      * 本地模型无 Key 也可测。结果含成功/失败原因。
      */
     @PostMapping("/test")
-    public ApiResponse<TestView> test(@Valid @RequestBody TestRequest req) {
+    public ApiResponse<TestView> test(@Valid @RequestBody TestRequest req, Authentication auth) {
         String baseUrl = req.baseUrl();
         String apiKey = req.apiKey();
         if ((baseUrl == null || baseUrl.isBlank()) || apiKey == null || apiKey.isBlank()) {
+            Long ownerId = currentUser.id(auth);
             ModelConfig saved = req.id() != null ? mapper.selectById(req.id()) : null;
+            if (saved != null && !java.util.Objects.equals(saved.getOwnerId(), ownerId)) saved = null;
             if (saved == null) {
                 saved = mapper.selectList(null).stream()
-                        .filter(c -> "CHAT".equals(c.getType()))
+                        .filter(c -> "CHAT".equals(c.getType())
+                                && java.util.Objects.equals(c.getOwnerId(), ownerId))
                         .findFirst().orElse(null);
             }
             if (saved != null) {
@@ -90,19 +98,24 @@ public class ModelConfigController {
     }
 
     @GetMapping
-    public ApiResponse<List<ModelConfigView>> list() {
-        return ApiResponse.ok(mapper.selectList(null).stream().map(ModelConfigView::of).toList());
+    public ApiResponse<List<ModelConfigView>> list(Authentication auth) {
+        Long ownerId = currentUser.id(auth);
+        return ApiResponse.ok(mapper.selectList(null).stream()
+                .filter(c -> java.util.Objects.equals(c.getOwnerId(), ownerId))
+                .map(ModelConfigView::of).toList());
     }
 
     @PutMapping
-    public ApiResponse<ModelConfigView> save(@Valid @RequestBody SaveRequest req) {
+    public ApiResponse<ModelConfigView> save(@Valid @RequestBody SaveRequest req, Authentication auth) {
         ModelConfig c;
         if (req.id() != null) {
             c = mapper.selectById(req.id());
-            if (c == null) throw new BizException(404, "模型配置不存在");
+            if (c == null || !java.util.Objects.equals(c.getOwnerId(), currentUser.id(auth)))
+                throw new BizException(404, "模型配置不存在");
         } else {
             c = new ModelConfig();
         }
+        c.setOwnerId(currentUser.id(auth));
         c.setType(req.type());
         c.setProvider(req.provider());
         c.setModelName(req.modelName());

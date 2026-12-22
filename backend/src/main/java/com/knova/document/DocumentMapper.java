@@ -24,8 +24,10 @@ public interface DocumentMapper extends BaseMapper<Document> {
             + "d.status, d.error_message AS errorMessage, d.chunk_count AS chunkCount, "
             + "COALESCE(SUM(char_length(c.content)), 0) AS charCount, "
             + "d.version, d.created_by AS createdBy, d.created_at AS createdAt, d.updated_at AS updatedAt "
-            + "FROM documents d LEFT JOIN document_chunks c ON c.document_id = d.id "
-            + "WHERE (CAST(#{kbId} AS BIGINT) IS NULL OR d.knowledge_base_id = #{kbId}) "
-            + "GROUP BY d.id ORDER BY d.created_at DESC")
-    List<Document> listWithCharCount(@Param("kbId") Long kbId);
+            + "FROM documents d JOIN knowledge_bases kb ON kb.id = d.knowledge_base_id "
+            + "LEFT JOIN document_chunks c ON c.document_id = d.id "
+            + "WHERE kb.created_by = #{ownerId} "
+            + "AND (CAST(#{kbId} AS BIGINT) IS NULL OR d.knowledge_base_id = #{kbId}) "
+            + "GROUP BY d.id, kb.created_by ORDER BY d.created_at DESC")
+    List<Document> listWithCharCount(@Param("kbId") Long kbId, @Param("ownerId") Long ownerId);
 }

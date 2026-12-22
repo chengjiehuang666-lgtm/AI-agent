@@ -39,18 +39,27 @@ public class McpClientService {
     public record Server(Long id, String name, String url, String token,
                          boolean enabled, String toolsJson) {}
 
-    public List<Server> list() {
-        return jdbc.query("SELECT id,name,url,token,enabled,tools_json::text FROM external_mcp_servers ORDER BY id",
+    public List<Server> list(Long ownerId) {
+        return jdbc.query("SELECT id,name,url,token,enabled,tools_json::text FROM external_mcp_servers WHERE owner_id=? ORDER BY id",
                 (rs, i) -> new Server(rs.getLong(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getBoolean(5), rs.getString(6)));
+                        rs.getString(4), rs.getBoolean(5), rs.getString(6)), ownerId);
     }
 
-    public List<Server> listEnabledWithTools() {
-        return list().stream()
+    public List<Server> listEnabledWithTools(Long ownerId) {
+        return list(ownerId).stream()
                 .filter(s -> s.enabled() && s.toolsJson() != null && !s.toolsJson().isBlank())
                 .toList();
     }
 
+    public Server get(Long id, Long ownerId) {
+        List<Server> rows = jdbc.query(
+                "SELECT id,name,url,token,enabled,tools_json::text FROM external_mcp_servers WHERE id=? AND owner_id=?",
+                (rs, i) -> new Server(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getBoolean(5), rs.getString(6)), id, ownerId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 聊天工具调用按 id 取（已由 listEnabledWithTools(ownerId) 限定空间）。 */
     public Server get(Long id) {
         List<Server> rows = jdbc.query(
                 "SELECT id,name,url,token,enabled,tools_json::text FROM external_mcp_servers WHERE id=?",
@@ -59,24 +68,24 @@ public class McpClientService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    public Long create(String name, String url, String token) {
+    public Long create(String name, String url, String token, Long ownerId) {
         return jdbc.queryForObject(
-                "INSERT INTO external_mcp_servers(name,url,token) VALUES (?,?,?) RETURNING id",
-                Long.class, name, url, blankToNull(token));
+                "INSERT INTO external_mcp_servers(name,url,token,owner_id) VALUES (?,?,?,?) RETURNING id",
+                Long.class, name, url, blankToNull(token), ownerId);
     }
 
-    public void update(Long id, String name, String url, String token, Boolean enabled) {
-        Server old = get(id);
+    public void update(Long id, String name, String url, String token, Boolean enabled, Long ownerId) {
+        Server old = get(id, ownerId);
         if (old == null) throw new IllegalArgumentException("MCP 服务器不存在");
-        jdbc.update("UPDATE external_mcp_servers SET name=?,url=?,token=?,enabled=?,updated_at=now() WHERE id=?",
+        jdbc.update("UPDATE external_mcp_servers SET name=?,url=?,token=?,enabled=?,updated_at=now() WHERE id=? AND owner_id=?",
                 name != null ? name : old.name(),
                 url != null ? url : old.url(),
                 token != null && !token.isBlank() ? token : old.token(),
-                enabled != null ? enabled : old.enabled(), id);
+                enabled != null ? enabled : old.enabled(), id, ownerId);
     }
 
-    public void delete(Long id) {
-        jdbc.update("DELETE FROM external_mcp_servers WHERE id=?", id);
+    public void delete(Long id, Long ownerId) {
+        jdbc.update("DELETE FROM external_mcp_servers WHERE id=? AND owner_id=?", id, ownerId);
     }
 
     /** 测试连接：initialize + tools/list，成功把工具清单存库（聊天时给模型选）。 */

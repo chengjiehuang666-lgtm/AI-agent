@@ -63,6 +63,7 @@ services:
       CHAT_MODEL: ${CHAT_MODEL:-deepseek-chat}
       JWT_SECRET: ${JWT_SECRET:?set in .env}
       UPLOAD_DIR: /app/data/uploads
+      KNOVA_OWNER_TOKEN_HASH: ${KNOVA_OWNER_TOKEN_HASH:-}
     volumes:
       - knova-uploads:/app/data/uploads
 

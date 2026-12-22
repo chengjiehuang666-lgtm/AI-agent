@@ -1,9 +1,11 @@
 package com.knova.model;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.knova.auth.CurrentUser;
 import com.knova.common.ApiResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -17,15 +19,18 @@ import java.util.Map;
 @RequestMapping("/api/search-config")
 public class SearchConfigController {
     private final ModelConfigMapper mapper;
+    private final CurrentUser currentUser;
 
-    public SearchConfigController(ModelConfigMapper mapper) {
+    public SearchConfigController(ModelConfigMapper mapper, CurrentUser currentUser) {
         this.mapper = mapper;
+        this.currentUser = currentUser;
     }
 
     @GetMapping("/status")
-    public ApiResponse<Map<String, Object>> status() {
+    public ApiResponse<Map<String, Object>> status(Authentication auth) {
         List<ModelConfig> list = mapper.selectList(new LambdaQueryWrapper<ModelConfig>()
                 .eq(ModelConfig::getType, "SEARCH")
+                .eq(ModelConfig::getOwnerId, currentUser.id(auth))
                 .orderByDesc(ModelConfig::getEnabled)
                 .orderByDesc(ModelConfig::getUpdatedAt));
         boolean hasKey = !list.isEmpty()

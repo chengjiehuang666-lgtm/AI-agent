@@ -88,6 +88,7 @@ public class ChannelQaService {
         List<ModelConfig> list = modelConfigMapper.selectList(
                 new LambdaQueryWrapper<ModelConfig>()
                         .eq(ModelConfig::getType, "CHAT")
+                        .apply("owner_id = (SELECT MIN(id) FROM users)")
                         .orderByDesc(ModelConfig::getEnabled)
                         .orderByDesc(ModelConfig::getUpdatedAt));
         return list.isEmpty() ? null : list.get(0);

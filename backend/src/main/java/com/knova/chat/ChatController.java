@@ -93,7 +93,7 @@ public class ChatController {
 
             // 1) FAQ 优先匹配
             send(emitter, "stage", Map.of("stage", "faq"));
-            Optional<RetrievalService.FaqHit> faq = retrieval.matchFaq(req.question());
+            Optional<RetrievalService.FaqHit> faq = retrieval.matchFaq(req.question(), user.getId());
             if (faq.isPresent() && faq.get().similarity() >= 0.45) {
                 send(emitter, "hits", Map.of("source", "faq", "hits", List.of(Map.of(
                         "documentName", "FAQ", "question", faq.get().question(),
@@ -111,7 +111,7 @@ public class ChatController {
             // 3) 混合检索
             send(emitter, "stage", Map.of("stage", "retrieval"));
             List<RetrievalService.Hit> candidates =
-                    retrieval.hybridSearch(req.question(), vector, req.knowledgeBaseIds(), 20);
+                    retrieval.hybridSearch(req.question(), vector, req.knowledgeBaseIds(), 20, user.getId());
             send(emitter, "hits", Map.of("source", "knowledge",
                     "hits", candidates.stream().map(this::hitView).toList()));
 
@@ -124,7 +124,7 @@ public class ChatController {
                 // 联网搜索开且知识库无命中：自动联网查。
                 // 填了 Tavily Key 走 Tavily（稳定），没填走免费免 Key 通道（DuckDuckGo Lite）。
                 if (Boolean.TRUE.equals(req.webSearch())) {
-                    ModelConfig searchCfg = configOfType("SEARCH");
+                    ModelConfig searchCfg = configOfType("SEARCH", user.getId());
                     boolean hasKey = searchCfg != null && searchCfg.getApiKey() != null
                             && !searchCfg.getApiKey().isBlank();
                     send(emitter, "stage", Map.of("stage", "websearch",
@@ -155,7 +155,7 @@ public class ChatController {
                                 List.of(), false, false, null);
                         return;
                     }
-                    ModelConfig cfg = chatConfig();
+                    ModelConfig cfg = chatConfig(user.getId());
                     if (cfg == null || cfg.getApiKey() == null || cfg.getApiKey().isBlank()
                             || cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) {
                         send(emitter, "error", Map.of("message",
@@ -174,7 +174,7 @@ public class ChatController {
                           .append(webHits.get(i).content()).append("\n");
                     }
                     wp.append("\n用户问题：").append(req.question());
-                    String answer = generate(emitter, cfg,
+                    String answer = generate(emitter, cfg, user.getId(),
                             "你是企业智能客服。知识库没有相关资料，以下是联网搜索结果，"
                                     + "只根据这些网页结果回答，不要编造；回答简洁，并在句末用 [1][2] 标注引用编号，"
                                     + "并说明来源是网页。",
@@ -190,11 +190,11 @@ public class ChatController {
                     return;
                 }
                 // 知识库无命中但配了外部 MCP 工具：让模型调工具回答
-                ModelConfig toolCfg = chatConfig();
+                ModelConfig toolCfg = chatConfig(user.getId());
                 if (toolCfg != null && toolCfg.getApiKey() != null && !toolCfg.getApiKey().isBlank()
-                        && !mcpClient.listEnabledWithTools().isEmpty()) {
+                        && !mcpClient.listEnabledWithTools(user.getId()).isEmpty()) {
                     send(emitter, "stage", Map.of("stage", "generation", "model", toolCfg.getModelName()));
-                    String toolAnswer = generate(emitter, toolCfg,
+                    String toolAnswer = generate(emitter, toolCfg, user.getId(),
                             "你是企业智能客服。知识库没有相关资料；如果外部工具能查到就调用工具，"
                                     + "根据工具结果回答并说明来源；工具也查不到就明确说没有找到，不要编造。",
                             "用户问题：" + req.question());
@@ -211,7 +211,7 @@ public class ChatController {
             }
 
             // 5) 拼提示词 + 对话模型生成（无 Key 明确报错，不假装）
-            ModelConfig cfg = chatConfig();
+            ModelConfig cfg = chatConfig(user.getId());
             if (cfg == null || cfg.getApiKey() == null || cfg.getApiKey().isBlank()
                     || cfg.getBaseUrl() == null || cfg.getBaseUrl().isBlank()) {
                 send(emitter, "error", Map.of("message",
@@ -224,7 +224,7 @@ public class ChatController {
             send(emitter, "stage", Map.of("stage", "prompt", "chunks", hits.size()));
             send(emitter, "stage", Map.of("stage", "generation", "model", cfg.getModelName()));
             String prompt = buildPrompt(req.question(), hits);
-            String answer = generate(emitter, cfg,
+            String answer = generate(emitter, cfg, user.getId(),
                     "你是企业智能客服。只根据提供的知识库片段回答，片段里没有的不要编造；" +
                             "回答简洁，并在句末用 [1][2] 标注引用编号。" +
                             "如问题需要知识库之外的实时数据且有外部工具可用，可调用工具补充，并说明来源。",
@@ -251,9 +251,9 @@ public class ChatController {
      * → 结果回喂模型，最多 3 轮），阶段事件 toolcall 驱动流程面板；
      * 没配工具走原流式。工具循环失败明确发阶段提示并降级流式，不假装调过。
      */
-    private String generate(SseEmitter emitter, ModelConfig cfg, String system, String userPrompt)
+    private String generate(SseEmitter emitter, ModelConfig cfg, Long ownerId, String system, String userPrompt)
             throws Exception {
-        List<McpClientService.Server> servers = mcpClient.listEnabledWithTools();
+        List<McpClientService.Server> servers = mcpClient.listEnabledWithTools(ownerId);
         List<Map<String, Object>> tools = mcpClient.openAiTools(servers);
         if (tools.isEmpty()) {
             return chatModel.stream(cfg, List.of(
@@ -324,12 +324,13 @@ public class ChatController {
         return c;
     }
 
-    private ModelConfig chatConfig() { return configOfType("CHAT"); }
+    private ModelConfig chatConfig(Long ownerId) { return configOfType("CHAT", ownerId); }
 
-    private ModelConfig configOfType(String type) {
+    private ModelConfig configOfType(String type, Long ownerId) {
         List<ModelConfig> list = modelConfigMapper.selectList(
                 new LambdaQueryWrapper<ModelConfig>()
                         .eq(ModelConfig::getType, type)
+                        .eq(ModelConfig::getOwnerId, ownerId)
                         .orderByDesc(ModelConfig::getEnabled)
                         .orderByDesc(ModelConfig::getUpdatedAt));
         return list.isEmpty() ? null : list.get(0);

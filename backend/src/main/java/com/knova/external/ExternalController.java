@@ -2,7 +2,9 @@ package com.knova.external;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.knova.auth.CurrentUser;
 import com.knova.common.ApiResponse;
+import org.springframework.security.core.Authentication;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.web.bind.annotation.*;
@@ -21,45 +23,51 @@ public class ExternalController {
     private final McpClientService mcp;
     private final ChannelConfigService channels;
     private final ChannelQaService qa;
+    private final CurrentUser currentUser;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public ExternalController(McpClientService mcp, ChannelConfigService channels, ChannelQaService qa) {
+    public ExternalController(McpClientService mcp, ChannelConfigService channels, ChannelQaService qa,
+                              CurrentUser currentUser) {
         this.mcp = mcp;
         this.channels = channels;
         this.qa = qa;
+        this.currentUser = currentUser;
     }
 
     public record McpServerRequest(@NotBlank String name, @NotBlank String url,
                                    String token, Boolean enabled) {}
 
     @GetMapping("/mcp-servers")
-    public ApiResponse<List<Map<String, Object>>> listMcp() {
-        return ApiResponse.ok(mcp.list().stream().map(this::view).toList());
+    public ApiResponse<List<Map<String, Object>>> listMcp(Authentication auth) {
+        return ApiResponse.ok(mcp.list(currentUser.id(auth)).stream().map(this::view).toList());
     }
 
     @PostMapping("/mcp-servers")
-    public ApiResponse<Map<String, Object>> createMcp(@Valid @RequestBody McpServerRequest req) {
-        Long id = mcp.create(req.name().trim(), req.url().trim(), req.token());
-        return ApiResponse.ok(view(mcp.get(id)));
+    public ApiResponse<Map<String, Object>> createMcp(@Valid @RequestBody McpServerRequest req, Authentication auth) {
+        Long ownerId = currentUser.id(auth);
+        Long id = mcp.create(req.name().trim(), req.url().trim(), req.token(), ownerId);
+        return ApiResponse.ok(view(mcp.get(id, ownerId)));
     }
 
     @PutMapping("/mcp-servers/{id}")
     public ApiResponse<Map<String, Object>> updateMcp(@PathVariable Long id,
-                                                      @RequestBody McpServerRequest req) {
-        mcp.update(id, req.name(), req.url(), req.token(), req.enabled());
-        return ApiResponse.ok(view(mcp.get(id)));
+                                                      @RequestBody McpServerRequest req,
+                                                      Authentication auth) {
+        Long ownerId = currentUser.id(auth);
+        mcp.update(id, req.name(), req.url(), req.token(), req.enabled(), ownerId);
+        return ApiResponse.ok(view(mcp.get(id, ownerId)));
     }
 
     @DeleteMapping("/mcp-servers/{id}")
-    public ApiResponse<Void> deleteMcp(@PathVariable Long id) {
-        mcp.delete(id);
+    public ApiResponse<Void> deleteMcp(@PathVariable Long id, Authentication auth) {
+        mcp.delete(id, currentUser.id(auth));
         return ApiResponse.ok();
     }
 
     /** 测试连接：真连外部 MCP，列出工具并存库。失败返回明确原因，不假装。 */
     @PostMapping("/mcp-servers/{id}/test")
-    public ApiResponse<Map<String, Object>> testMcp(@PathVariable Long id) {
-        McpClientService.Server server = mcp.get(id);
+    public ApiResponse<Map<String, Object>> testMcp(@PathVariable Long id, Authentication auth) {
+        McpClientService.Server server = mcp.get(id, currentUser.id(auth));
         if (server == null) return ApiResponse.error(404, "MCP 服务器不存在");
         try {
             JsonNode tools = mcp.testAndSaveTools(server);
@@ -90,20 +98,24 @@ public class ExternalController {
     }
 
     @GetMapping("/channels")
-    public ApiResponse<List<Map<String, Object>>> listChannels() {
-        return ApiResponse.ok(ChannelConfigService.CHANNELS.stream().map(channels::view).toList());
+    public ApiResponse<List<Map<String, Object>>> listChannels(Authentication auth) {
+        Long ownerId = currentUser.id(auth);
+        return ApiResponse.ok(ChannelConfigService.CHANNELS.stream()
+                .map(ch -> channels.view(ch, ownerId)).toList());
     }
 
     public record ChannelSaveRequest(Map<String, Object> config, Boolean enabled) {}
 
     @PutMapping("/channels/{channel}")
     public ApiResponse<Map<String, Object>> saveChannel(@PathVariable String channel,
-                                                        @RequestBody ChannelSaveRequest req) throws Exception {
+                                                        @RequestBody ChannelSaveRequest req,
+                                                        Authentication auth) throws Exception {
         if (!ChannelConfigService.CHANNELS.contains(channel)) {
             return ApiResponse.error(400, "未知渠道：" + channel);
         }
-        channels.save(channel, req.config(), req.enabled());
-        return ApiResponse.ok(channels.view(channel));
+        Long ownerId = currentUser.id(auth);
+        channels.save(channel, req.config(), req.enabled(), ownerId);
+        return ApiResponse.ok(channels.view(channel, ownerId));
     }
 
     public record SimulateRequest(@NotBlank String question) {}
