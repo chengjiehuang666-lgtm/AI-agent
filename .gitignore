@@ -1,0 +1,48 @@
+# 密钥与环境
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.txt
+desktop/knova.ini
+
+# 依赖与构建产物
+node_modules/
+dist/
+target/
+.venv/
+__pycache__/
+*.pyc
+*.class
+*.jar
+*.war
+
+# 模型与大文件
+embedding/models/
+*.onnx
+*.bin
+*.zip
+*.exe
+*.syso
+
+# 本地单文件/原型/内部报告（不进仓库）
+/Knova.html
+/Knova官网.html
+/prototype/
+/施工报告-*.md
+/MaxKB对比-可加功能.md
+site/*.bak
+desktop/icon-candidates/
+desktop/icon-candidates2/
+desktop/icon-candidates.png
+desktop/icon-candidates2.png
+desktop/icon-preview.png
+
+# 上传数据与日志
+data/
+uploads/
+*.log
+.DS_Store
+.idea/
+.vscode/

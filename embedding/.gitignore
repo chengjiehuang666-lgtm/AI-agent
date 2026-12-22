@@ -1,0 +1,5 @@
+# 模型文件约 95MB，不进仓库，用 scripts/download_model.py 下载
+models/
+__pycache__/
+.venv/
+*.part

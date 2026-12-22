@@ -1,0 +1,2 @@
+; Knova 桌面壳配置示例。复制为 knova.ini 放 EXE 同目录，改 url 指向你的服务器/域名。
+url=http://localhost/

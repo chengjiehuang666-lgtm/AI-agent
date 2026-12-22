@@ -1,0 +1,9 @@
+# Knova 向量模型服务依赖 —— 刻意保持最轻：
+# 不装 torch / sentence-transformers（体积约 800MB+、内存占用大），
+# 只用 onnxruntime 跑 ONNX 模型 + tokenizers 做分词。
+# 版本保守锁定为已验证可装可跑的组合（Python 3.12）。
+fastapi==0.115.6
+uvicorn==0.32.1
+onnxruntime==1.20.1
+tokenizers==0.21.0
+numpy==2.1.3

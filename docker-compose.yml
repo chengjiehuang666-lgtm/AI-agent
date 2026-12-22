@@ -1,0 +1,94 @@
+# Knova 部署编排（4GB 服务器克制内存版）
+# 只有 nginx 对外开 80；postgres/redis/embedding/backend 只在容器网络内互通。
+# 口令放同目录 .env（不进仓库），见 .env.example。
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: knova-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "work_mem=8MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-knova}
+      POSTGRES_USER: ${POSTGRES_USER:-knova}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - knova-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-knova}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: knova-redis
+    restart: unless-stopped
+    mem_limit: 128m
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    volumes:
+      - knova-redisdata:/data
+
+  embedding:
+    build: ./embedding
+    container_name: knova-embedding
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-small-zh}
+
+  backend:
+    build: ./backend
+    container_name: knova-backend
+    restart: unless-stopped
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      embedding:
+        condition: service_started
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-knova}
+      DB_USERNAME: ${POSTGRES_USER:-knova}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      REDIS_HOST: redis
+      EMBEDDING_BASE_URL: http://embedding:8001/v1
+      SEARXNG_BASE_URL: http://searxng:8080
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-small-zh}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-placeholder}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.deepseek.com}
+      CHAT_MODEL: ${CHAT_MODEL:-deepseek-chat}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      UPLOAD_DIR: /app/data/uploads
+    volumes:
+      - knova-uploads:/app/data/uploads
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: knova-searxng
+    restart: unless-stopped
+    mem_limit: 384m
+    volumes:
+      - ./searxng:/etc/searxng
+
+  nginx:
+    image: nginx:alpine
+    container_name: knova-nginx
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./site:/usr/share/nginx/site:ro
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  knova-pgdata:
+  knova-redisdata:
+  knova-uploads:
