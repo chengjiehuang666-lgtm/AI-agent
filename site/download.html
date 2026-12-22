@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>下载中心 - Knova AI 知识库智能客服</title>
+<style>
+  :root{--bg:#f2f7fd;--ink:#1c2b3a;--muted:#5d7288;--deep:#2b6cb0;--line:#d7e5f2;--grad:linear-gradient(120deg,#38bdf8,#818cf8)}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);line-height:1.65;
+    background:radial-gradient(900px 480px at 85% -80px,rgba(129,140,248,.20),transparent 60%),radial-gradient(1000px 560px at -10% 240px,rgba(56,189,248,.18),transparent 60%),linear-gradient(180deg,#eaf3fd 0%,var(--bg) 420px,#f7fbff 100%);min-height:100vh}
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:900px;margin:0 auto;padding:0 24px}
+  nav{position:fixed;inset:0 0 auto 0;background:rgba(242,247,253,.72);backdrop-filter:blur(16px);border-bottom:1px solid rgba(215,229,242,.8)}
+  .nav-in{max-width:1140px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:34px}
+  .brand{font-size:20px;font-weight:700}
+  .nav-links{display:flex;gap:28px;margin-left:auto;font-size:15px;color:var(--muted)}
+  .hero{padding:150px 0 40px;text-align:center}
+  .hero h1{font-size:44px;font-weight:800;margin-bottom:14px}
+  .hero p{color:var(--muted);font-size:17px}
+  .card{background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.8);border-radius:20px;box-shadow:0 10px 34px rgba(43,108,176,.10);padding:34px;margin:26px 0;display:flex;align-items:center;gap:28px;flex-wrap:wrap}
+  .card h2{font-size:22px;margin-bottom:6px}
+  .card p{color:var(--muted);font-size:15px}
+  .btn{display:inline-flex;padding:12px 30px;border-radius:999px;font-weight:600;background:var(--grad);color:#fff;box-shadow:0 8px 22px rgba(59,130,196,.35);margin-left:auto}
+  .note{color:var(--muted);font-size:14px;margin:18px 0 70px}
+</style>
+</head>
+<body>
+<nav><div class="nav-in"><a class="brand" href="index.html">Knova</a>
+<div class="nav-links"><a href="index.html">官网首页</a><a href="download.html">下载中心</a></div></div></nav>
+<div class="wrap">
+  <div class="hero"><h1>下载中心</h1><p>下载 Knova 桌面端，打开即用，无需安装浏览器插件。</p></div>
+  <div class="card">
+    <div><h2>Windows 桌面端</h2><p>Knova.exe + 配置文件，解压后双击运行。适用于 Windows 10 / 11（需 WebView2 运行时，Win11 自带）。</p></div>
+    <a class="btn" href="Knova-Windows.zip" download>下载 Windows 版</a>
+  </div>
+  <p class="note">说明：程序未做代码签名，首次运行 Windows 可能提示 SmartScreen，点「更多信息 → 仍要运行」即可。配置文件 knova.ini 与 Knova.exe 放同一目录，改 url 可切换服务器地址。</p>
+</div>
+</body>
+</html>
